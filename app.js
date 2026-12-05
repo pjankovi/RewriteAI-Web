@@ -10,25 +10,20 @@ const answer = document.getElementById("answer");
 
 let accessToken = "";
 
-// Request the private application access token.
 function getAccessToken() {
-  if (accessToken) {
-    return accessToken;
-  }
+  if (accessToken) return accessToken;
 
   const entered = window.prompt(
     "Enter your 64-character RewriteAI access token:"
   );
 
-  if (entered === null) {
-    return null;
-  }
+  if (entered === null) return null;
 
   const token = entered.trim();
 
   if (!/^[a-f0-9]{64}$/i.test(token)) {
     status.textContent =
-      "Invalid access token. Use your 64-character application token, not your OpenAI API key.";
+      "Invalid access token. Use your application token, not your OpenAI API key.";
     return null;
   }
 
@@ -36,8 +31,7 @@ function getAccessToken() {
   return accessToken;
 }
 
-// Rewrite the supplied text.
-rewrite.addEventListener("click", async () => {
+async function processText(action) {
   const originalText = source.value;
 
   if (!originalText.trim()) {
@@ -52,6 +46,30 @@ rewrite.addEventListener("click", async () => {
     return;
   }
 
+  let instructions = "";
+
+  if (action === "answer") {
+    const entered = window.prompt(
+      "What would you like to say?"
+    );
+
+    if (entered === null) return;
+
+    instructions = entered.trim();
+
+    if (!instructions) {
+      status.textContent =
+        "Please provide reply instructions.";
+      return;
+    }
+
+    if (instructions.length > 5000) {
+      status.textContent =
+        "Reply instructions are too long.";
+      return;
+    }
+  }
+
   const token = getAccessToken();
 
   if (!token) return;
@@ -60,8 +78,18 @@ rewrite.addEventListener("click", async () => {
   answer.disabled = true;
   source.readOnly = true;
 
-  rewrite.textContent = "Rewriting...";
-  status.textContent = "Rewriting your text...";
+  const activeButton =
+    action === "rewrite" ? rewrite : answer;
+
+  activeButton.textContent =
+    action === "rewrite"
+      ? "Rewriting..."
+      : "Answering...";
+
+  status.textContent =
+    action === "rewrite"
+      ? "Rewriting your text..."
+      : "Generating your reply...";
 
   const controller = new AbortController();
 
@@ -71,16 +99,22 @@ rewrite.addEventListener("click", async () => {
   );
 
   try {
+    const payload = {
+      action,
+      text: originalText
+    };
+
+    if (action === "answer") {
+      payload.instructions = instructions;
+    }
+
     const response = await fetch(BACKEND_URL, {
       method: "POST",
       headers: {
         "Authorization": `Bearer ${token}`,
         "Content-Type": "application/json"
       },
-      body: JSON.stringify({
-        action: "rewrite",
-        text: originalText
-      }),
+      body: JSON.stringify(payload),
       cache: "no-store",
       signal: controller.signal
     });
@@ -90,13 +124,13 @@ rewrite.addEventListener("click", async () => {
     if (response.status === 401) {
       accessToken = "";
       throw new Error(
-        "Access token rejected. Tap Rewrite to try again."
+        "Access token rejected. Please try again."
       );
     }
 
     if (!response.ok || !data.success) {
       throw new Error(
-        data.error || "Rewrite failed."
+        data.error || "Request failed."
       );
     }
 
@@ -104,26 +138,27 @@ rewrite.addEventListener("click", async () => {
       typeof data.text !== "string" ||
       !data.text.trim()
     ) {
-      throw new Error("No rewritten text received.");
+      throw new Error("No generated text received.");
     }
 
-    // Final client-side dash validation.
     if (/[\u2013\u2014]/u.test(data.text)) {
       throw new Error(
         "The result failed punctuation validation."
       );
     }
 
-    // Preserve paragraphs and meaningful line breaks.
     source.value = data.text;
 
-    status.textContent = "Rewrite complete.";
+    status.textContent =
+      action === "rewrite"
+        ? "Rewrite complete."
+        : "Answer complete.";
 
   } catch (error) {
     status.textContent =
       error.name === "AbortError"
         ? "Request timed out. Please try again."
-        : error.message || "Unable to rewrite text.";
+        : error.message || "Unable to complete request.";
 
   } finally {
     clearTimeout(timeout);
@@ -131,17 +166,20 @@ rewrite.addEventListener("click", async () => {
     rewrite.disabled = false;
     answer.disabled = false;
     source.readOnly = false;
+
     rewrite.textContent = "Rewrite";
+    answer.textContent = "Answer";
   }
+}
+
+rewrite.addEventListener("click", () => {
+  processText("rewrite");
 });
 
-// Answer will be implemented in Step 5.
 answer.addEventListener("click", () => {
-  status.textContent =
-    "Answer functionality is coming in Step 5.";
+  processText("answer");
 });
 
-// Preserve existing offline support.
 const worker = document.getElementById("worker");
 
 if ("serviceWorker" in navigator) {
