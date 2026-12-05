@@ -17,7 +17,34 @@ function lock(value){busy=value;for(const el of document.querySelectorAll('main 
 source.addEventListener('input',()=>{if(hasDraft)currentDraft=source.value;});
 async function run(action){if(busy)return;const text=source.value;if(!text.trim()){say('Enter or paste text first.');source.focus();return;}if(text.length>20000){say('Text is too long.');return;}let instructions=action==='answer'?$('instructions').value.trim():action==='revise'?$('revision').value.trim():'';if(action!=='rewrite'&&!instructions){say('Enter your instructions first.');return;}if(!token){openSettings(()=>run(action));return;}if(action==='revise')currentDraft=text;const payload={action,text:action==='revise'?currentDraft:text};if(action!=='rewrite'){payload.instructions=instructions;if(signature){if(action==='revise')payload.signature_override=signature;payload.instructions+='\nExplicit signature for this message: sign as '+signature;}}lock(true);say(action==='rewrite'?'Rewriting...':action==='answer'?'Generating reply...':'Revising current draft...');const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),135000);try{const r=await fetch(endpoint,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(payload),cache:'no-store',signal:controller.signal});if(r.status===401){token='';remembered=false;try{localStorage.removeItem(key);}catch{}throw Error('Access token rejected. Try again.');}const d=await r.json();if(!r.ok||!d.success)throw Error(d.error||'Request failed.');if(typeof d.text!=='string'||!d.text.trim()||/[\u2013\u2014]/u.test(d.text))throw Error('Result failed validation.');currentDraft=d.text;source.value=currentDraft;hasDraft=true;if(action==='revise')count++;else count=0;$('instructionPanel').hidden=true;$('instructions').value='';$('revision').value='';render();say(action==='revise'?`Revision ${count} complete.`:action==='answer'?'Answer complete.':'Rewrite complete.');}catch(e){say(e.name==='AbortError'?'Request timed out. Try again.':e.message||'Request failed.');}finally{clearTimeout(timer);lock(false);}}
 $('rewrite').onclick=()=>run('rewrite');$('answer').onclick=()=>{$('instructionPanel').hidden=false;$('instructions').focus();};$('generate').onclick=()=>run('answer');$('cancel').onclick=()=>{$('instructionPanel').hidden=true;};$('revise').onclick=()=>run('revise');
-$('copy').onclick=async()=>{try{await navigator.clipboard.writeText(source.value);say('Copied.');}catch{source.focus();source.select();say('Text selected. Use Copy from the selection menu.');}};
+function clipboardHTML(text) {
+  const escape = value => value.replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  return '<html><body>' + text.replace(/\r\n?/g, '\n')
+    .split('\n').map(line => '<p style="margin:0;">' +
+      (line ? escape(line) : '<br>') + '</p>').join('') + '</body></html>';
+}
+$('copy').onclick = async () => {
+  const text = source.value;
+  if (!text) { say('Nothing to copy.'); return; }
+  try {
+    if (navigator.clipboard?.write && typeof ClipboardItem !== 'undefined') {
+      await navigator.clipboard.write([new ClipboardItem({
+        'text/plain': new Blob([text], {type:'text/plain'}),
+        'text/html': new Blob([clipboardHTML(text)], {type:'text/html'})
+      })]);
+      say('Copied with formatting.');
+      return;
+    }
+  } catch {}
+  try {
+    await navigator.clipboard.writeText(text);
+    say('Copied as plain text.');
+  } catch {
+    source.focus(); source.select();
+    say('Text selected. Use Copy from the selection menu.');
+  }
+};
 $('paste').onclick=async()=>{try{const text=await navigator.clipboard.readText();if(!text){say('Clipboard is empty.');return;}if(source.value&&!confirm('Replace the current text?'))return;source.value=text;if(hasDraft)currentDraft=text;say('Pasted.');}catch{source.focus();say('Use the system Paste menu in the text area.');}};
 function reset(){source.value='';currentDraft='';hasDraft=false;count=0;signature='';$('instructions').value='';$('revision').value='';$('instructionPanel').hidden=true;render();say('Ready for new text.');}
 $('clear').onclick=()=>{if(!source.value||confirm('Clear this text?'))reset();};$('done').onclick=()=>{if(confirm('Finish this draft and clear the editor? Copy it first if needed.'))reset();};render();
