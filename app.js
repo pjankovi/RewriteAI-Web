@@ -9,6 +9,27 @@ const rewrite = document.getElementById("rewrite");
 const answer = document.getElementById("answer");
 
 let accessToken = "";
+let currentDraft = "";
+let hasDraft = false;
+let revisionCount = 0;
+let busy = false;
+
+// Create the revision button.
+const revise = document.createElement("button");
+revise.id = "revise";
+revise.type = "button";
+revise.textContent = "Revise";
+revise.className = rewrite.className;
+revise.style.display = "none";
+
+answer.insertAdjacentElement("afterend", revise);
+
+// Keep manual edits synchronized.
+source.addEventListener("input", () => {
+  if (hasDraft) {
+    currentDraft = source.value;
+  }
+});
 
 function getAccessToken() {
   if (accessToken) return accessToken;
@@ -32,6 +53,9 @@ function getAccessToken() {
 }
 
 async function processText(action) {
+  if (busy) return;
+
+  // Always read the latest visible text.
   const originalText = source.value;
 
   if (!originalText.trim()) {
@@ -46,11 +70,19 @@ async function processText(action) {
     return;
   }
 
+  if (action === "revise" && !hasDraft) {
+    status.textContent =
+      "Generate a draft before revising.";
+    return;
+  }
+
   let instructions = "";
 
-  if (action === "answer") {
+  if (action === "answer" || action === "revise") {
     const entered = window.prompt(
-      "What would you like to say?"
+      action === "answer"
+        ? "What would you like to say?"
+        : "How would you like to revise this draft?"
     );
 
     if (entered === null) return;
@@ -59,13 +91,13 @@ async function processText(action) {
 
     if (!instructions) {
       status.textContent =
-        "Please provide reply instructions.";
+        "Please provide instructions.";
       return;
     }
 
     if (instructions.length > 5000) {
       status.textContent =
-        "Reply instructions are too long.";
+        "Instructions are too long.";
       return;
     }
   }
@@ -74,22 +106,30 @@ async function processText(action) {
 
   if (!token) return;
 
+  if (action === "revise") {
+    currentDraft = originalText;
+  }
+
+  busy = true;
+
   rewrite.disabled = true;
   answer.disabled = true;
+  revise.disabled = true;
   source.readOnly = true;
 
   const activeButton =
-    action === "rewrite" ? rewrite : answer;
+    action === "rewrite" ? rewrite :
+    action === "answer" ? answer : revise;
 
   activeButton.textContent =
-    action === "rewrite"
-      ? "Rewriting..."
-      : "Answering...";
+    action === "rewrite" ? "Rewriting..." :
+    action === "answer" ? "Answering..." :
+    "Revising...";
 
   status.textContent =
-    action === "rewrite"
-      ? "Rewriting your text..."
-      : "Generating your reply...";
+    action === "rewrite" ? "Rewriting your text..." :
+    action === "answer" ? "Generating your reply..." :
+    "Revising your current draft...";
 
   const controller = new AbortController();
 
@@ -101,10 +141,12 @@ async function processText(action) {
   try {
     const payload = {
       action,
-      text: originalText
+      text: action === "revise"
+        ? currentDraft
+        : originalText
     };
 
-    if (action === "answer") {
+    if (action === "answer" || action === "revise") {
       payload.instructions = instructions;
     }
 
@@ -147,12 +189,27 @@ async function processText(action) {
       );
     }
 
-    source.value = data.text;
+    // ESSENTIAL:
+    // Every successful result becomes the current draft.
+    currentDraft = data.text;
+    source.value = currentDraft;
+    hasDraft = true;
 
-    status.textContent =
-      action === "rewrite"
-        ? "Rewrite complete."
-        : "Answer complete.";
+    revise.style.display = "";
+
+    if (action === "revise") {
+      revisionCount++;
+
+      status.textContent =
+        `Revision ${revisionCount} complete.`;
+    } else {
+      revisionCount = 0;
+
+      status.textContent =
+        action === "rewrite"
+          ? "Rewrite complete."
+          : "Answer complete.";
+    }
 
   } catch (error) {
     status.textContent =
@@ -163,12 +220,16 @@ async function processText(action) {
   } finally {
     clearTimeout(timeout);
 
+    busy = false;
+
     rewrite.disabled = false;
     answer.disabled = false;
+    revise.disabled = false;
     source.readOnly = false;
 
     rewrite.textContent = "Rewrite";
     answer.textContent = "Answer";
+    revise.textContent = "Revise";
   }
 }
 
@@ -178,6 +239,10 @@ rewrite.addEventListener("click", () => {
 
 answer.addEventListener("click", () => {
   processText("answer");
+});
+
+revise.addEventListener("click", () => {
+  processText("revise");
 });
 
 const worker = document.getElementById("worker");
