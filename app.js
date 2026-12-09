@@ -49,3 +49,47 @@ $('paste').onclick=async()=>{try{const text=await navigator.clipboard.readText()
 function reset(){source.value='';currentDraft='';hasDraft=false;count=0;signature='';$('instructions').value='';$('revision').value='';$('instructionPanel').hidden=true;render();say('Ready for new text.');}
 $('clear').onclick=()=>{if(!source.value||confirm('Clear this text?'))reset();};$('done').onclick=()=>{if(confirm('Finish this draft and clear the editor? Copy it first if needed.'))reset();};render();
 if('serviceWorker'in navigator){let refreshing=false;const controlled=!!navigator.serviceWorker.controller;navigator.serviceWorker.addEventListener('controllerchange',()=>{if(controlled&&!refreshing){refreshing=true;if(!source.value&&!busy&&!config.open)location.reload();else say('Update ready. Reopen the app after finishing your draft.');}});navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(r=>{r.update().catch(()=>{});return navigator.serviceWorker.ready;}).then(()=>$('worker').textContent='Offline interface ready').catch(()=>$('worker').textContent='Offline setup unavailable');}else $('worker').textContent='Online only';
+
+/* RewriteAI Shortcut Import */
+function importShortcutText() {
+  const prefix = '#import=';
+  if (!location.hash.startsWith(prefix)) return;
+
+  let text;
+  try {
+    text = decodeURIComponent(
+      location.hash.slice(prefix.length)
+    );
+  } catch {
+    say('Unable to import shortcut text.');
+    return;
+  }
+
+  history.replaceState(
+    history.state,
+    '',
+    location.pathname + location.search
+  );
+
+  if (!text.trim()) return;
+
+  if (busy) {
+    say('Finish the current request before importing.');
+    return;
+  }
+
+  if (text.length > 20000) {
+    say('Imported text is too long.');
+    return;
+  }
+
+  if (source.value && source.value !== text &&
+      !confirm('Replace the current text?')) return;
+
+  reset();
+  source.value = text;
+  say('Text imported from clipboard.');
+}
+
+window.addEventListener('hashchange', importShortcutText);
+importShortcutText();
