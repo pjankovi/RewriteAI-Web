@@ -16,8 +16,8 @@ $('configForm').onsubmit=e=>{e.preventDefault();const t=$('token').value.trim();
 $('forget').onclick=()=>{token='';remembered=false;try{localStorage.removeItem(key);}catch{}$('token').value='';$('remember').checked=false;pending=null;config.close();say('Access token forgotten.');};
 function lock(value){busy=value;for(const el of document.querySelectorAll('main button, main textarea')){if(el.closest('dialog'))continue;if(el.tagName==='TEXTAREA')el.readOnly=value;else el.disabled=value;}}
 source.addEventListener('input',()=>{if(hasDraft)currentDraft=source.value;});
-async function run(action){if(busy)return;const text=source.value;if(!text.trim()){say('Enter or paste text first.');source.focus();return;}if(text.length>20000){say('Text is too long.');return;}let instructions=action==='answer'?$('instructions').value.trim():action==='revise'?$('revision').value.trim():'';if(action!=='rewrite'&&!instructions){say('Enter your instructions first.');return;}if(!token){openSettings(()=>run(action));return;}if(action==='revise')currentDraft=text;const payload={action,text:action==='revise'?currentDraft:text};if(action!=='rewrite'){payload.instructions=instructions;if(signature){if(action==='revise')payload.signature_override=signature;payload.instructions+='\nExplicit signature for this message: sign as '+signature;}}lock(true);say(action==='rewrite'?'Rewriting...':action==='answer'?'Generating reply...':'Revising current draft...');const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),135000);try{const r=await fetch(endpoint,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(payload),cache:'no-store',signal:controller.signal});if(r.status===401){token='';remembered=false;try{localStorage.removeItem(key);}catch{}throw Error('Access token rejected. Try again.');}const d=await r.json();if(!r.ok||!d.success)throw Error(d.error||'Request failed.');if(typeof d.text!=='string'||!d.text.trim()||/[\u2013\u2014]/u.test(d.text))throw Error('Result failed validation.');lastGenerated=d.text;currentDraft=d.text;source.value=currentDraft;hasDraft=true;if(action==='revise')count++;else count=0;$('instructionPanel').hidden=true;$('instructions').value='';$('revision').value='';render();say(action==='revise'?`Revision ${count} complete.`:action==='answer'?'Answer complete.':'Rewrite complete.');}catch(e){say(e.name==='AbortError'?'Request timed out. Try again.':e.message||'Request failed.');}finally{clearTimeout(timer);lock(false);}}
-$('rewrite').onclick=()=>run('rewrite');$('answer').onclick=()=>{$('instructionPanel').hidden=false;$('instructions').focus();};$('generate').onclick=()=>run('answer');$('cancel').onclick=()=>{$('instructionPanel').hidden=true;};$('revise').onclick=()=>run('revise');
+async function run(action){if(busy)return;const text=source.value;if(!text.trim()){say('Enter or paste text first.');source.focus();return;}if(text.length>20000){say('Text is too long.');return;}let instructions=action==='answer'?$('instructions').value.trim():action==='revise'?$('revision').value.trim():'';if((action==='answer'||action==='revise')&&!instructions){say('Enter your instructions first.');return;}if(!token){openSettings(()=>run(action));return;}if(action==='revise')currentDraft=text;const payload={action,text:action==='revise'?currentDraft:text};if(action==='answer'||action==='revise'){payload.instructions=instructions;if(signature){if(action==='revise')payload.signature_override=signature;payload.instructions+='\nExplicit signature for this message: sign as '+signature;}}lock(true);say(action==='compose'?'Composing...':action==='rewrite'?'Rewriting...':action==='answer'?'Generating reply...':'Revising current draft...');const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),135000);try{const r=await fetch(endpoint,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(payload),cache:'no-store',signal:controller.signal});if(r.status===401){token='';remembered=false;try{localStorage.removeItem(key);}catch{}throw Error('Access token rejected. Try again.');}const d=await r.json();if(!r.ok||!d.success)throw Error(d.error||'Request failed.');if(typeof d.text!=='string'||!d.text.trim()||/[\u2013\u2014]/u.test(d.text))throw Error('Result failed validation.');lastGenerated=d.text;currentDraft=d.text;source.value=currentDraft;hasDraft=true;if(action==='revise')count++;else count=0;$('instructionPanel').hidden=true;$('instructions').value='';$('revision').value='';render();say(action==='revise'?`Revision ${count} complete.`:action==='answer'?'Answer complete.':action==='compose'?'Composition complete.':'Rewrite complete.');}catch(e){say(e.name==='AbortError'?'Request timed out. Try again.':e.message||'Request failed.');}finally{clearTimeout(timer);lock(false);}}
+$('compose').onclick=()=>run('compose');$('rewrite').onclick=()=>run('rewrite');$('answer').onclick=()=>{$('instructionPanel').hidden=false;$('instructions').focus();};$('generate').onclick=()=>run('answer');$('cancel').onclick=()=>{$('instructionPanel').hidden=true;};$('revise').onclick=()=>run('revise');
 function clipboardHTML(text) {
   const escape = value => value.replace(/&/g, '&amp;')
     .replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -126,3 +126,37 @@ $('memory').onclick=openMemory;$('memClose').onclick=()=>md.close();$('memNew').
 $('memSave').onclick=()=>memTask(async()=>{const item={kind:$('memKind').value,scope:$('memScope').value,label:$('memLabel').value,content:$('memContent').value};if(!confirm('Save this as reusable memory? Confirm it is accurate and nonconfidential.'))return;await memCall({action:'memory_v21_save',id:editId,item,confirm:true});fill();$('memEditor').open=false;await refreshMemory();});
 $('memExport').onclick=()=>memTask(async()=>{await refreshMemory();const u=URL.createObjectURL(new Blob([JSON.stringify(snapshot,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=u;a.download='rewriteai-memory.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);});
 $('learn').onclick=()=>{if(!lastGenerated||lastGenerated===source.value){say('Manually edit the generated draft first.');return;}if(!confirm('Send both drafts for one additional AI analysis request? Do not use confidential correspondence. Suggestions require your approval.'))return;const before=lastGenerated,after=source.value;md.showModal();memTask(async()=>{await refreshMemory();const d=await memCall({action:'memory_analyze',before,after,confirm:true});if(!d.items.length){ms('No reusable changes found.');return;}for(const x of d.items){if(confirm('Save suggested preference?\n'+x.scope+': '+x.content)){await memCall({action:'memory_v21_save',item:x,confirm:true});}}await refreshMemory();});};
+
+// Explicit tap-to-record, tap-to-stop. No audio persistence or automatic submission.
+let recording = null;
+for (const b of document.querySelectorAll('.mic')) b.onclick = async () => {
+  if (recording) { if (recording.button === b && recording.rec.state === 'recording') recording.rec.stop(); return; }
+  if (busy) return;
+  if (!token) { openSettings(); say('Save access settings, then tap Dictate again.'); return; }
+  if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) { say('Recording unavailable in this browser. Use keyboard dictation.'); return; }
+  let stream, timer;
+  try {
+    lock(true); say('Requesting microphone permission...');
+    stream = await navigator.mediaDevices.getUserMedia({audio:true});
+    const mime = ['audio/mp4','audio/webm;codecs=opus','audio/webm'].find(x=>MediaRecorder.isTypeSupported(x));
+    const rec = new MediaRecorder(stream,mime?{mimeType:mime}:{}), chunks=[];
+    const target=$(b.dataset.target);
+    recording={rec,button:b}; b.disabled=false; b.textContent='Stop recording';
+    rec.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};
+    rec.onerror=()=>{if(rec.state!=='inactive')rec.stop();};
+    rec.onstop=async()=>{
+      clearTimeout(timer); stream.getTracks().forEach(t=>t.stop()); b.disabled=true; b.textContent='Dictate';
+      try {
+        const blob=new Blob(chunks,{type:rec.mimeType||chunks[0]?.type||'audio/mp4'});
+        if(!blob.size||blob.size>12*1024*1024)throw Error('Empty or oversized recording.');
+        say('Transcribing...');
+        const r=await fetch(endpoint+'transcribe',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':blob.type},body:blob,cache:'no-store',signal:AbortSignal.timeout(120000)});
+        const d=await r.json();if(!r.ok||!d.success)throw Error(d.error||'Transcription failed.');
+        const next=target.value+(target.value?'\n':'')+d.text;
+        if(next.length>(target.maxLength>0?target.maxLength:20000))throw Error('Transcript exceeds field limit. Shorten existing text and record again.');
+        target.value=next;target.dispatchEvent(new Event('input'));say('Transcription ready. Review before generating.');
+      }catch(e){say(e.message||'Transcription failed.');}finally{recording=null;lock(false);}
+    };
+    rec.start();timer=setTimeout(()=>{if(rec.state==='recording')rec.stop();},180000);say('Recording. Tap Stop when finished (3 minute limit).');
+  }catch(e){clearTimeout(timer);stream?.getTracks().forEach(t=>t.stop());recording=null;b.textContent='Dictate';lock(false);say(e.message||'Microphone unavailable.');}
+};
