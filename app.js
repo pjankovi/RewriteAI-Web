@@ -127,6 +127,27 @@ $('memSave').onclick=()=>memTask(async()=>{const item={kind:$('memKind').value,s
 $('memExport').onclick=()=>memTask(async()=>{await refreshMemory();const u=URL.createObjectURL(new Blob([JSON.stringify(snapshot,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=u;a.download='rewriteai-memory.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);});
 $('learn').onclick=()=>{if(!lastGenerated||lastGenerated===source.value){say('Manually edit the generated draft first.');return;}if(!confirm('Send both drafts for one additional AI analysis request? Do not use confidential correspondence. Suggestions require your approval.'))return;const before=lastGenerated,after=source.value;md.showModal();memTask(async()=>{await refreshMemory();const d=await memCall({action:'memory_analyze',before,after,confirm:true});if(!d.items.length){ms('No reusable changes found.');return;}for(const x of d.items){if(confirm('Save suggested preference?\n'+x.scope+': '+x.content)){await memCall({action:'memory_v21_save',item:x,confirm:true});}}await refreshMemory();});};
 
+// Local microphone level history; no additional network requests.
+function recordingDisplay(button, context, stream) {
+  const panel=document.createElement('div'); panel.className='recording-panel';
+  const title=document.createElement('div'); title.className='recording-title'; title.setAttribute('role','status'); title.textContent='Listening';
+  const clock=document.createElement('span'); clock.textContent='00:00';
+  const bars=document.createElement('div'); bars.className='recording-bars'; bars.setAttribute('aria-hidden','true');
+  const levels=Array(36).fill(3); const nodes=levels.map(()=>{const n=document.createElement('span');bars.append(n);return n;});
+  const head=document.createElement('div');head.className='recording-head';head.append(title,clock);panel.append(head,bars);
+  const anchor=button.parentElement.classList.contains('row')?button.parentElement:button; anchor.after(panel);
+  let analyser, input, frame=0, ended=false, last=0; const start=performance.now();
+  try { if(context){analyser=context.createAnalyser();analyser.fftSize=1024;input=context.createMediaStreamSource(stream);input.connect(analyser);} } catch { analyser=null; }
+  const data=analyser?new Float32Array(analyser.fftSize):null;
+  function tick(now){if(ended)return;const sec=Math.floor((now-start)/1000);clock.textContent=String(Math.floor(sec/60)).padStart(2,'0')+':'+String(sec%60).padStart(2,'0');
+    if(now-last>=45){last=now;let rms=0;if(analyser&&context.state==='running'){analyser.getFloatTimeDomainData(data);for(const v of data)rms+=v*v;rms=Math.sqrt(rms/data.length);}
+      levels.shift();levels.push(rms<0.012?3:Math.min(48,3+Math.sqrt(rms)*95));nodes.forEach((n,i)=>n.style.height=levels[i]+'px');}
+    frame=requestAnimationFrame(tick);}
+  if(!analyser)title.textContent='Recording (level unavailable)';
+  frame=requestAnimationFrame(tick);
+  return {processing(){ended=true;cancelAnimationFrame(frame);try{input?.disconnect();analyser?.disconnect();}catch{}title.textContent='Transcribing...';bars.hidden=true;panel.classList.add('processing');},remove(){ended=true;cancelAnimationFrame(frame);try{input?.disconnect();analyser?.disconnect();}catch{}panel.remove();}};
+}
+
 // Explicit tap-to-record, tap-to-stop. No audio persistence or automatic submission.
 let recording = null;
 for (const b of document.querySelectorAll('.mic')) b.onclick = async () => {
@@ -134,18 +155,20 @@ for (const b of document.querySelectorAll('.mic')) b.onclick = async () => {
   if (busy) return;
   if (!token) { openSettings(); say('Save access settings, then tap Dictate again.'); return; }
   if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) { say('Recording unavailable in this browser. Use keyboard dictation.'); return; }
-  let stream, timer;
+  let stream, timer, audioContext, display;
+  const closeAudio=()=>{if(audioContext&&audioContext.state!=='closed')audioContext.close().catch(()=>{});};
   try {
     lock(true); say('Requesting microphone permission...');
+    try { const Audio=window.AudioContext||window.webkitAudioContext; if(Audio){audioContext=new Audio();audioContext.resume().catch(()=>{});} } catch {}
     stream = await navigator.mediaDevices.getUserMedia({audio:true});
     const mime = ['audio/mp4','audio/webm;codecs=opus','audio/webm'].find(x=>MediaRecorder.isTypeSupported(x));
     const rec = new MediaRecorder(stream,mime?{mimeType:mime}:{}), chunks=[];
     const target=$(b.dataset.target);
-    recording={rec,button:b}; b.disabled=false; b.textContent='Stop recording';
+    recording={rec,button:b}; b.disabled=false; b.textContent='Stop recording'; b.classList.add('is-recording');
     rec.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};
     rec.onerror=()=>{if(rec.state!=='inactive')rec.stop();};
     rec.onstop=async()=>{
-      clearTimeout(timer); stream.getTracks().forEach(t=>t.stop()); b.disabled=true; b.textContent='Dictate';
+      clearTimeout(timer); display?.processing(); closeAudio(); stream.getTracks().forEach(t=>t.stop()); b.disabled=true; b.textContent='Dictate'; b.classList.remove('is-recording');
       try {
         const blob=new Blob(chunks,{type:rec.mimeType||chunks[0]?.type||'audio/mp4'});
         if(!blob.size||blob.size>12*1024*1024)throw Error('Empty or oversized recording.');
@@ -155,8 +178,8 @@ for (const b of document.querySelectorAll('.mic')) b.onclick = async () => {
         const next=target.value+(target.value?'\n':'')+d.text;
         if(next.length>(target.maxLength>0?target.maxLength:20000))throw Error('Transcript exceeds field limit. Shorten existing text and record again.');
         target.value=next;target.dispatchEvent(new Event('input'));say('Transcription ready. Review before generating.');
-      }catch(e){say(e.message||'Transcription failed.');}finally{recording=null;lock(false);}
+      }catch(e){say(e.message||'Transcription failed.');}finally{display?.remove();recording=null;lock(false);}
     };
-    rec.start();timer=setTimeout(()=>{if(rec.state==='recording')rec.stop();},180000);say('Recording. Tap Stop when finished (3 minute limit).');
-  }catch(e){clearTimeout(timer);stream?.getTracks().forEach(t=>t.stop());recording=null;b.textContent='Dictate';lock(false);say(e.message||'Microphone unavailable.');}
+    rec.start();display=recordingDisplay(b,audioContext,stream);timer=setTimeout(()=>{if(rec.state==='recording')rec.stop();},180000);say('Recording. Tap Stop when finished (3 minute limit).');
+  }catch(e){clearTimeout(timer);display?.remove();closeAudio();b.classList.remove('is-recording');stream?.getTracks().forEach(t=>t.stop());recording=null;b.textContent='Dictate';lock(false);say(e.message||'Microphone unavailable.');}
 };
