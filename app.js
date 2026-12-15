@@ -46,6 +46,24 @@ $('copy').onclick = async () => {
     say('Text selected. Use Copy from the selection menu.');
   }
 };
+async function shareDraft() {
+  if (busy) return;
+  const text = source.value;
+  if (!text.trim()) { say('Nothing to share.'); return; }
+  const data = {text};
+  try {
+    if (typeof navigator.share !== 'function' ||
+        (typeof navigator.canShare === 'function' && !navigator.canShare(data))) {
+      say('Sharing is unavailable here. Use Copy instead.');
+      return;
+    }
+    await navigator.share(data);
+    say('Share request completed. Your draft is still here.');
+  } catch (error) {
+    say(error.name === 'AbortError' ? 'Sharing canceled. Your draft is still here.' : 'Unable to share. Use Copy instead.');
+  }
+}
+$('share').onclick = shareDraft;
 $('paste').onclick=async()=>{try{const text=await navigator.clipboard.readText();if(!text){say('Clipboard is empty.');return;}if(source.value&&!confirm('Replace the current text?'))return;source.value=text;if(hasDraft)currentDraft=text;say('Pasted.');}catch{source.focus();say('Use the system Paste menu in the text area.');}};
 function reset(){lastGenerated='';source.value='';currentDraft='';hasDraft=false;count=0;signature='';$('instructions').value='';$('revision').value='';$('instructionPanel').hidden=true;render();say('Ready for new text.');}
 $('clear').onclick=()=>{if(!source.value||confirm('Clear this text?'))reset();};$('done').onclick=()=>{if(confirm('Finish this draft and clear the editor? Copy it first if needed.'))reset();};render();
