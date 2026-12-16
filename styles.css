@@ -7,3 +7,5 @@
 .recording-panel{margin:12px 0;padding:12px 14px;background:var(--panel);border:1px solid var(--line);border-radius:14px}.recording-head{display:flex;justify-content:space-between;align-items:center;color:var(--muted);font-size:13px;font-variant-numeric:tabular-nums}.recording-title{font-weight:600}.recording-bars{height:54px;display:flex;align-items:center;gap:3px;overflow:hidden;margin-top:6px}.recording-bars span{flex:1;min-width:0;height:3px;border-radius:4px;background:var(--ink);transition:height 65ms linear}.mic.is-recording{background:#a82332;color:white}.recording-panel.processing{border-color:var(--blue)}@media(prefers-reduced-motion:reduce){.recording-bars span{transition:none}}
 
 #writingModel{width:100%;font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px;min-height:46px}
+
+#thinkThread{display:grid;gap:12px;margin:16px 0}.thinkTurn{border:1px solid #aaa;border-radius:12px;padding:14px;overflow-wrap:anywhere}.thinkTurn div{white-space:pre-wrap;margin-top:8px;line-height:1.5}#thinkPanel textarea{min-height:120px}#initial{flex-wrap:wrap}#initial button{min-width:40%}
