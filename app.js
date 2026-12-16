@@ -133,12 +133,14 @@ async function memTask(fn){if(memBusy)return;memBusy=true;ms('Working...');try{a
 function fill(x={}){editId=x.id||null;$('memKind').value=x.kind||'style';$('memScope').value=x.scope||'all';$('memLabel').value=x.label||'';$('memContent').value=x.content||'';}
 function renderMemory(){
  if(!snapshot)return;
- $('memorySummary').textContent='Automatic learning: '+(snapshot.learning_enabled?'on':'off');
+ $('memorySummary').textContent='Basic preference learning: '+(snapshot.learning_enabled?'on':'off');
+ $('continuousMode').value=snapshot.continuous_mode||'off';
  const list=$('memoryList'), q=$('memSearch').value.trim().toLowerCase();
  const opened=new Set([...list.querySelectorAll('details[data-group][open]')].map(x=>x.dataset.group));
  list.replaceChildren();
  function group(name,items,render){const d=document.createElement('details');d.dataset.group=name;d.open=Boolean(q)||opened.has(name);const title=document.createElement('summary');title.textContent=name+' ('+items.length+')';d.append(title);for(const x of items)d.append(render(x));list.append(d);}
  const match=x=>!q||x.toLowerCase().includes(q);
+ group('Pending learning review',(snapshot.suggestions||[]).filter(x=>match(x.label+' '+x.content)),x=>{const row=document.createElement('details');row.className='memoryItem';const title=document.createElement('summary');title.textContent=x.label+' ('+x.source+')';const t=document.createElement('p');t.textContent=x.content;row.append(title,t,button('Approve',async()=>{if(confirm('Confirm this is accurate and nonconfidential?')){await memCall({action:'memory_v21_review',id:x.id,decision:'approve',confirm:true});await refreshMemory();}}),button('Edit and approve',async()=>{const label=prompt('Memory title',x.label);if(label===null)return;const content=prompt('Reusable information',x.content);if(content===null||!confirm('Confirm this is accurate and nonconfidential?'))return;await memCall({action:'memory_v21_review',id:x.id,decision:'approve',item:{kind:x.kind,scope:x.scope,label,content},confirm:true});await refreshMemory();}),button('Dismiss',async()=>{await memCall({action:'memory_v21_review',id:x.id,decision:'dismiss',confirm:true});await refreshMemory();}));return row;});
  group('Automatic preferences',snapshot.preferences.filter(x=>match(x.preference)),x=>{const row=document.createElement('div');row.className='memoryItem';row.textContent=x.preference+' | '+x.votes+' observations | '+(x.enabled?(x.votes>=3?'active':'learning'):'disabled');row.append(button(x.enabled?'Disable':'Enable',async()=>{await memCall({action:'memory_set',preference:x.preference,enabled:!x.enabled});await refreshMemory();}));return row;});
  function item(x){const row=document.createElement('details');row.className='memoryItem';const title=document.createElement('summary');title.textContent=x.label+' ('+x.scope+')'+(x.enabled?'':' [disabled]');const t=document.createElement('p');t.textContent=x.content;row.append(title,t,button('Edit',()=>{fill(x);$('memEditor').open=true;$('memEditor').scrollIntoView({block:'start'});}),button(x.enabled?'Disable':'Enable',async()=>{await memCall({action:'memory_v21_toggle',id:x.id,enabled:!x.enabled,confirm:true});await refreshMemory();}),button('Delete',async()=>{if(confirm('Delete this memory?')){await memCall({action:'memory_v21_delete',id:x.id,confirm:true});await refreshMemory();}}));return row;}
  for(const [kind,name] of [['style','Writing style'],['fact','Professional knowledge']])group(name,snapshot.items.filter(x=>x.kind===kind&&match(x.label+' '+x.scope+' '+x.content)),item);
@@ -146,6 +148,7 @@ function renderMemory(){
 }
 async function refreshMemory(){snapshot=await memCall({action:'memory_v21_list'});renderMemory();}
 $('memSearch').oninput=renderMemory;
+$('continuousMode').onchange=()=>memTask(async()=>{const mode=$('continuousMode').value;if(mode!=='off'&&!confirm('Enable extra AI analysis of eligible user input across writing and Think? Do not use confidential material. Suggestions require approval; extra API charges apply.')){renderMemory();return;}await memCall({action:'memory_v21_learning_mode',mode,confirm:true});await refreshMemory();});
 $('memAdd').onclick=()=>{fill();$('memEditor').open=true;$('memLabel').focus();};
 function openMemory(){if(!token){openSettings(openMemory);return;}fill();$('memEditor').open=false;$('memSearch').value='';$('memoryList').replaceChildren();md.showModal();md.scrollTop=0;memTask(refreshMemory);}
 $('memory').onclick=openMemory;$('memClose').onclick=()=>md.close();$('memNew').onclick=()=>fill();
