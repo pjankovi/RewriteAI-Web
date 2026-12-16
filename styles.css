@@ -9,3 +9,5 @@
 #writingModel{width:100%;font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px;min-height:46px}
 
 #thinkThread{display:grid;gap:12px;margin:16px 0}.thinkTurn{border:1px solid #aaa;border-radius:12px;padding:14px;overflow-wrap:anywhere}.thinkTurn div{white-space:pre-wrap;margin-top:8px;line-height:1.5}#thinkPanel textarea{min-height:120px}#initial{flex-wrap:wrap}#initial button{min-width:40%}
+
+#thinkStatus{white-space:pre-wrap;overflow-wrap:anywhere;font-weight:600} .thinkTurn p{margin:8px 0}.thinkTurn h3,.thinkTurn h4{margin:16px 0 8px}.thinkTurn ul,.thinkTurn ol{padding-left:24px}.thinkTurn li{margin:6px 0}.thinkTable{overflow-x:auto;white-space:normal!important}.thinkTable table{border-collapse:collapse;width:100%}.thinkTable td,.thinkTable th{border:1px solid var(--line);padding:8px;text-align:left}.thinkTurn button{margin-top:10px} #thinkEffort{width:100%;font:inherit;padding:10px} [hidden]{display:none!important}
