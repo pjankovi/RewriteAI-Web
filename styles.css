@@ -21,3 +21,6 @@ h2{font-size:22px;line-height:1.2;letter-spacing:-.55px;margin:0 0 14px;font-wei
 .reference-content ul,.reference-content ol{padding-left:20px;margin:8px 0;}.reference-content li{margin:6px 0;}
 .reference-content .reference-links{list-style:none;padding:0;margin:0;}.reference-links li{padding:8px 0;margin:0;border-bottom:1px solid var(--line);}.reference-links li:last-child{border-bottom:0;}.reference-links small{display:block;color:var(--muted);font-size:11px;margin-top:3px;}
 .reference-content .thinkTable{max-width:100%;margin:10px 0;}.reference-content .thinkTable td,.reference-content .thinkTable th{min-width:90px;vertical-align:top;}.reference-content pre,.thinkTurn pre{white-space:pre;overflow-x:auto;background:var(--soft);padding:10px;border-radius:8px;max-width:100%;font-size:12px;}.reference-content code{font-size:.92em;}
+
+/* Prominent, compact brand statement in the header. */
+.brand-promise{display:flex;flex-wrap:wrap;justify-content:center;column-gap:12px;row-gap:3px;margin:0 0 3px;color:var(--ink);font-size:15px;font-weight:650;letter-spacing:-.22px;line-height:1.45;text-align:center}.brand-promise span{white-space:nowrap}.tagline{font-size:14px;max-width:340px;margin-bottom:0}@media(max-width:480px){.brand-promise{flex-direction:column;gap:1px;font-size:15px;line-height:1.35}}
