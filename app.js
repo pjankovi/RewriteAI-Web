@@ -391,7 +391,7 @@ for(const b of document.querySelectorAll('[data-close]'))b.onclick=()=>$(b.datas
 function askText(title,value,max){const d=$('textDialog'),field=$('textDialogInput');$('textDialogTitle').textContent=title;$('textDialogLabel').textContent=title;field.maxLength=max;field.value=value;field.rows=max>150?6:3;return new Promise(resolve=>{let result=null;d.addEventListener('close',()=>resolve(result),{once:true});$('textDialogSave').onclick=()=>{result=field.value;d.close();};$('textDialogCancel').onclick=()=>d.close();d.showModal();field.focus();});}
 
 // Connected Workspace: URL carries only an action, never selected text.
-let shortcutMode = null, shortcutAttempt = 0;
+let shortcutMode = null, shortcutAttempt = 0, handoffId = null;
 function shortcutBlocked() {
   return busy || thinkingOpen || !!document.querySelector('dialog[open]');
 }
@@ -401,7 +401,7 @@ function shortcutFallback(message) {
 }
 function dismissShortcut() {
   ++shortcutAttempt;
-  shortcutMode = null;
+  shortcutMode = null; handoffId = null;
   $('shortcutBanner').hidden = true;
 }
 async function importShortcutClipboard(automatic = false) {
@@ -427,7 +427,33 @@ async function importShortcutClipboard(automatic = false) {
   else if (mode === 'think') { $('thinkOpen').click(); $('thinkInput').value = text; source.value = ''; }
   else say(mode === 'open' ? 'Text imported. Choose an action.' : 'Text imported. Select ' + mode + ' when ready.');
 }
+async function importHandoff() {
+  if(!handoffId || shortcutBlocked()) return;
+  if(!token){openSettings(()=>void importHandoff());return;}
+  if(source.value && !confirm('Replace the current text? Copy or save it first if needed.'))return;
+  const id=handoffId; const attempt=++shortcutAttempt;
+  $('shortcutImport').disabled=true;
+  try {
+    const r=await fetch(endpoint,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({action:'handoff_take',id}),cache:'no-store'});
+    const d=await readAPIResponse(r);
+    if(attempt!==shortcutAttempt)return;
+    if(typeof d.text!=='string'||!d.text.trim()||d.text.length>20000)throw Error('Invalid transferred text.');
+    reset();source.value=d.text;dismissShortcut();
+    if(d.mode==='answer')$('answer').click();
+    else if(d.mode==='think'){$('thinkOpen').click();$('thinkInput').value=d.text;source.value='';}
+    else say('Text imported. Choose '+d.mode+' when ready.');
+  } catch(e){shortcutFallback(readableException(e));}
+  finally{$('shortcutImport').disabled=false;}
+}
 function receiveShortcut() {
+  const transfer=location.hash.match(/^#handoff=([a-f0-9-]{36})$/);
+  if(transfer){
+    history.replaceState(history.state,'',location.pathname+location.search);
+    handoffId=transfer[1];$('shortcutBanner').hidden=false;
+    $('shortcutLabel').textContent='Receiving selected text…';$('shortcutImport').textContent='Retry transfer';
+    if(!$('welcomeScreen').hidden)$('welcomeEnter').click();
+    void importHandoff();return;
+  }
   const match = location.hash.match(/^#adaptiva=(open|answer|rewrite|compose|think)$/);
   if (!match) return;
   history.replaceState(history.state, '', location.pathname + location.search);
@@ -438,6 +464,6 @@ function receiveShortcut() {
   void importShortcutClipboard(true);
 }
 $('shortcutDismiss').onclick = dismissShortcut;
-$('shortcutImport').onclick = () => { void importShortcutClipboard(false); };
+$('shortcutImport').onclick = () => { if(handoffId)void importHandoff();else void importShortcutClipboard(false); };
 window.addEventListener('hashchange', receiveShortcut);
 receiveShortcut();
