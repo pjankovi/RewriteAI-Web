@@ -1,4 +1,5 @@
 'use strict';
+(()=>{const welcome=document.getElementById('welcomeScreen'),main=document.querySelector('main'),enter=document.getElementById('welcomeEnter'),open=document.getElementById('welcomeOpen');enter.addEventListener('click',()=>{welcome.hidden=true;main.inert=false;open.focus({preventScroll:true});});open.addEventListener('click',()=>{main.inert=true;welcome.hidden=false;enter.focus({preventScroll:true});});})();
 const $=id=>document.getElementById(id);
 const source=$('source'), status=$('status'), config=$('config');
 const endpoint='https://rewriteai-backend.ptrjankovic.workers.dev/';
