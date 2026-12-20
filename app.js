@@ -148,8 +148,7 @@ function importShortcutText() {
   say('Text imported from clipboard.');
 }
 
-window.addEventListener('hashchange', importShortcutText);
-importShortcutText();
+
 
 const md=$('memoryDialog'); let editId=null, snapshot=null, memBusy=false;
 const ms=t=>$('memoryStatus').textContent=t;
@@ -390,3 +389,33 @@ $('knowledgeFollow').onclick=()=>{const url=$('knowledgeLinks').value;if(url)$('
 // Theme-consistent application dialogs; destructive confirmations remain native.
 for(const b of document.querySelectorAll('[data-close]'))b.onclick=()=>$(b.dataset.close).click();
 function askText(title,value,max){const d=$('textDialog'),field=$('textDialogInput');$('textDialogTitle').textContent=title;$('textDialogLabel').textContent=title;field.maxLength=max;field.value=value;field.rows=max>150?6:3;return new Promise(resolve=>{let result=null;d.addEventListener('close',()=>resolve(result),{once:true});$('textDialogSave').onclick=()=>{result=field.value;d.close();};$('textDialogCancel').onclick=()=>d.close();d.showModal();field.focus();});}
+
+// Connected Workspace: URL carries only an action, never selected text.
+let shortcutMode = null;
+function receiveShortcut() {
+  const match = location.hash.match(/^#adaptiva=(open|answer|rewrite|compose|think)$/);
+  if (!match) return;
+  history.replaceState(history.state, '', location.pathname + location.search);
+  shortcutMode = match[1];
+  $('shortcutBanner').hidden = false;
+  $('shortcutLabel').textContent = 'Text from another app: ' + (shortcutMode === 'open' ? 'choose an action' : shortcutMode);
+  if (!$('welcomeScreen').hidden) $('welcomeEnter').click();
+}
+$('shortcutDismiss').onclick = () => { shortcutMode = null; $('shortcutBanner').hidden = true; };
+$('shortcutImport').onclick = async () => {
+  if (busy || thinkingOpen || document.querySelector('dialog[open]')) { say('Finish or save your current work before importing.'); return; }
+  const mode = shortcutMode;
+  if (!mode) return;
+  let text;
+  try { text = await navigator.clipboard.readText(); }
+  catch { say('Clipboard access unavailable. Use Paste in the editor, then choose your action.'); source.focus(); return; }
+  if (!text.trim() || text.length > 20000) { say('Clipboard must contain between 1 and 20,000 characters.'); return; }
+  if (source.value && !confirm('Replace the current text? Copy or save it first if needed.')) return;
+  reset(); source.value = text;
+  $('shortcutDismiss').click();
+  if (mode === 'answer') $('answer').click();
+  else if (mode === 'think') { $('thinkOpen').click(); $('thinkInput').value = text; source.value = ''; }
+  else say(mode === 'open' ? 'Text imported. Choose an action.' : 'Text imported. Select ' + mode + ' when ready.');
+};
+window.addEventListener('hashchange', receiveShortcut);
+receiveShortcut();
