@@ -181,7 +181,7 @@ function renderMemory(){
 }
 async function refreshMemory(){snapshot=await memCall({action:'memory_v21_list'});renderMemory();}
 $('memSearch').oninput=renderMemory;
-$('continuousMode').onchange=()=>memTask(async()=>{const mode=$('continuousMode').value;if(mode!=='off'&&!confirm('Enable extra AI analysis of eligible user input across writing and Think? Do not use confidential material. Suggestions require approval; extra API charges apply.')){renderMemory();return;}await memCall({action:'memory_v21_learning_mode',mode,confirm:true});await refreshMemory();});
+$('continuousMode').onchange=()=>memTask(async()=>{const mode=$('continuousMode').value;if(mode!=='off'&&!confirm('Enable extra AI analysis of eligible user input across writing and Explore? Do not use confidential material. Suggestions require approval; extra API charges apply.')){renderMemory();return;}await memCall({action:'memory_v21_learning_mode',mode,confirm:true});await refreshMemory();});
 $('memAdd').onclick=()=>{fill();$('memEditor').open=true;$('memLabel').focus();};
 function openMemory(){if(!token){openSettings(openMemory);return;}fill();$('memEditor').open=false;$('memSearch').value='';$('memoryList').replaceChildren();md.showModal();md.scrollTop=0;memTask(refreshMemory);}
 $('memory').onclick=openMemory;$('memClose').onclick=()=>md.close();$('memNew').onclick=()=>fill();
