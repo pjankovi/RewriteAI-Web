@@ -105,7 +105,7 @@ function reset(){showReferences({});lastGenerated='';source.value='';currentDraf
 $('clear').onclick=()=>{if(!source.value||confirm('Clear this text?'))reset();};$('done').onclick=()=>{if(confirm('Finish this draft and clear the editor? Copy it first if needed.'))reset();};render();
 function updateConnectionStatus(){ $('worker').textContent=navigator.onLine===false?'Offline · reconnect to use AI':'Internet connection available'; }
 updateConnectionStatus();window.addEventListener('online',updateConnectionStatus);window.addEventListener('offline',updateConnectionStatus);
-if('serviceWorker'in navigator){let refreshing=false;const controlled=!!navigator.serviceWorker.controller;navigator.serviceWorker.addEventListener('controllerchange',()=>{if(controlled&&!refreshing){refreshing=true;if(!source.value&&!busy&&!config.open&&!thinkingOpen&&!thinkTurns.length&&!$('thinkInput').value)location.reload();else say('Update ready. Save your discussion or finish your draft before reopening the app.');}});navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(r=>{r.update().catch(()=>{});return navigator.serviceWorker.ready;}).catch(()=>{});}
+if('serviceWorker'in navigator){let refreshing=false;const controlled=!!navigator.serviceWorker.controller;navigator.serviceWorker.addEventListener('controllerchange',()=>{if(controlled&&!refreshing){refreshing=true;if(!source.value&&!busy&&$('shortcutBanner').hidden&&!config.open&&!thinkingOpen&&!thinkTurns.length&&!$('thinkInput').value)location.reload();else say('Update ready. Save your discussion or finish your draft before reopening the app.');}});navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(r=>{r.update().catch(()=>{});return navigator.serviceWorker.ready;}).catch(()=>{});}
 
 /* RewriteAI Shortcut Import */
 function importShortcutText() {
@@ -391,31 +391,53 @@ for(const b of document.querySelectorAll('[data-close]'))b.onclick=()=>$(b.datas
 function askText(title,value,max){const d=$('textDialog'),field=$('textDialogInput');$('textDialogTitle').textContent=title;$('textDialogLabel').textContent=title;field.maxLength=max;field.value=value;field.rows=max>150?6:3;return new Promise(resolve=>{let result=null;d.addEventListener('close',()=>resolve(result),{once:true});$('textDialogSave').onclick=()=>{result=field.value;d.close();};$('textDialogCancel').onclick=()=>d.close();d.showModal();field.focus();});}
 
 // Connected Workspace: URL carries only an action, never selected text.
-let shortcutMode = null;
+let shortcutMode = null, shortcutAttempt = 0;
+function shortcutBlocked() {
+  return busy || thinkingOpen || !!document.querySelector('dialog[open]');
+}
+function shortcutFallback(message) {
+  $('shortcutLabel').textContent = message;
+  say(message);
+}
+function dismissShortcut() {
+  ++shortcutAttempt;
+  shortcutMode = null;
+  $('shortcutBanner').hidden = true;
+}
+async function importShortcutClipboard(automatic = false) {
+  const mode = shortcutMode;
+  if (!mode) return;
+  const attempt = ++shortcutAttempt;
+  if (shortcutBlocked()) { shortcutFallback('Finish or save your current work before importing.'); return; }
+  let text;
+  try { text = await navigator.clipboard.readText(); }
+  catch {
+    if (attempt !== shortcutAttempt) return;
+    shortcutFallback(automatic ? 'Automatic clipboard access was blocked. Tap Import copied text.' : 'Clipboard access unavailable. Use the system Paste menu in the editor, then choose your action.');
+    if (!automatic) source.focus();
+    return;
+  }
+  if (attempt !== shortcutAttempt || mode !== shortcutMode) return;
+  if (shortcutBlocked()) { shortcutFallback('Finish or save your current work before importing.'); return; }
+  if (!text.trim() || text.length > 20000) { shortcutFallback('Clipboard must contain between 1 and 20,000 characters.'); return; }
+  if (source.value && !confirm('Replace the current text? Copy or save it first if needed.')) { shortcutFallback('Current text preserved. Import when ready.'); return; }
+  reset(); source.value = text;
+  dismissShortcut();
+  if (mode === 'answer') $('answer').click();
+  else if (mode === 'think') { $('thinkOpen').click(); $('thinkInput').value = text; source.value = ''; }
+  else say(mode === 'open' ? 'Text imported. Choose an action.' : 'Text imported. Select ' + mode + ' when ready.');
+}
 function receiveShortcut() {
   const match = location.hash.match(/^#adaptiva=(open|answer|rewrite|compose|think)$/);
   if (!match) return;
   history.replaceState(history.state, '', location.pathname + location.search);
   shortcutMode = match[1];
   $('shortcutBanner').hidden = false;
-  $('shortcutLabel').textContent = 'Text from another app: ' + (shortcutMode === 'open' ? 'choose an action' : shortcutMode);
+  $('shortcutLabel').textContent = 'Importing text from another app…';
   if (!$('welcomeScreen').hidden) $('welcomeEnter').click();
+  void importShortcutClipboard(true);
 }
-$('shortcutDismiss').onclick = () => { shortcutMode = null; $('shortcutBanner').hidden = true; };
-$('shortcutImport').onclick = async () => {
-  if (busy || thinkingOpen || document.querySelector('dialog[open]')) { say('Finish or save your current work before importing.'); return; }
-  const mode = shortcutMode;
-  if (!mode) return;
-  let text;
-  try { text = await navigator.clipboard.readText(); }
-  catch { say('Clipboard access unavailable. Use Paste in the editor, then choose your action.'); source.focus(); return; }
-  if (!text.trim() || text.length > 20000) { say('Clipboard must contain between 1 and 20,000 characters.'); return; }
-  if (source.value && !confirm('Replace the current text? Copy or save it first if needed.')) return;
-  reset(); source.value = text;
-  $('shortcutDismiss').click();
-  if (mode === 'answer') $('answer').click();
-  else if (mode === 'think') { $('thinkOpen').click(); $('thinkInput').value = text; source.value = ''; }
-  else say(mode === 'open' ? 'Text imported. Choose an action.' : 'Text imported. Select ' + mode + ' when ready.');
-};
+$('shortcutDismiss').onclick = dismissShortcut;
+$('shortcutImport').onclick = () => { void importShortcutClipboard(false); };
 window.addEventListener('hashchange', receiveShortcut);
 receiveShortcut();
