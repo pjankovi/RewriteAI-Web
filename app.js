@@ -441,6 +441,7 @@ async function importHandoff() {
     reset();source.value=d.text;dismissShortcut();
     if(d.mode==='answer')$('answer').click();
     else if(d.mode==='think'){$('thinkOpen').click();$('thinkInput').value=d.text;source.value='';}
+    else if(d.mode==='import'||d.mode==='open') say('Text imported. Choose an action.');
     else say('Text imported. Choose '+d.mode+' when ready.');
   } catch(e){shortcutFallback(readableException(e));}
   finally{$('shortcutImport').disabled=false;}
