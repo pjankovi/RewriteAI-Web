@@ -65,3 +65,5 @@ main>footer #newTask{display:inline-flex;align-items:center;justify-content:cent
 main>footer #newTask::before{content:"+";font-size:19px;line-height:1}
 .footer-status{min-width:0;overflow-wrap:anywhere;line-height:1.4}
 @media(max-width:900px) and (pointer:coarse){main>footer{margin-top:6px}main>footer .version{margin-left:4px}}
+
+#guideDialog{max-width:480px}#guideBody .guide-topic{display:block;width:100%;text-align:left;margin:8px 0;min-height:48px}#guideBody h3{font-size:23px;letter-spacing:-.5px;margin:14px 0}#guideBody .guide-copy{background:var(--panel);border-radius:16px;padding:16px;line-height:1.65;overflow-wrap:anywhere}#guideIndex{margin-top:10px}#guideNav button{min-height:48px}
