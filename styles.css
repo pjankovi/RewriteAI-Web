@@ -57,3 +57,11 @@ h2{font-size:22px;line-height:1.2;letter-spacing:-.55px;margin:0 0 14px;font-wei
 
 /* Allow enough document scroll range while the keyboard covers the viewport. */
 @media (max-width:900px) and (pointer:coarse){body:has(#instructions:focus,#revision:focus,#thinkInput:focus) main{padding-bottom: max(26px, var(--keyboard-scroll-space, 0px));}}
+
+/* New task: left-thumb accessible footer, shared by all workspaces. */
+.brand{justify-content:center}
+main>footer{display:flex;align-items:center;justify-content:space-between;gap:8px;text-align:right}
+main>footer #newTask{display:inline-flex;align-items:center;justify-content:center;gap:6px;font-size:13px;min-height:44px;padding:8px 12px;white-space:nowrap;flex:0 0 auto;width:auto}
+main>footer #newTask::before{content:"+";font-size:19px;line-height:1}
+.footer-status{min-width:0;overflow-wrap:anywhere;line-height:1.4}
+@media(max-width:900px) and (pointer:coarse){main>footer{margin-top:6px}main>footer .version{margin-left:4px}}

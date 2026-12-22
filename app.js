@@ -101,8 +101,8 @@ async function shareDraft() {
 }
 $('share').onclick = shareDraft;
 $('paste').onclick=async()=>{try{const text=await navigator.clipboard.readText();if(!text){say('Clipboard is empty.');return;}if(source.value&&!confirm('Replace the current text?'))return;showReferences({});source.value=text;if(hasDraft)currentDraft=text;say('Pasted.');}catch{source.focus();say('Use the system Paste menu in the text area.');}};
-function reset(){showReferences({});lastGenerated='';revisionPair=null;source.value='';currentDraft='';hasDraft=false;count=0;signature='';$('instructions').value='';$('revision').value='';$('instructionPanel').hidden=true;render();say('Ready for new text.');}
-$('clear').onclick=()=>{if(!source.value||confirm('Clear this text?'))reset();};$('done').onclick=()=>{if(confirm('Finish this draft and clear the editor? Copy it first if needed.'))reset();};render();
+function reset(){showReferences({});lastGenerated='';revisionPair=null;source.value='';currentDraft='';hasDraft=false;count=0;$('instructions').value='';$('revision').value='';$('instructionPanel').hidden=true;render();say('Ready for new text.');}
+$('clear').onclick=()=>{if(busy)return;if(source.value&&!confirm('Clear this text?'))return;source.value='';if(hasDraft)currentDraft='';say('Text cleared.');};$('done').onclick=()=>{if(confirm('Finish this draft and clear the editor? Copy it first if needed.'))reset();};render();
 function updateConnectionStatus(){ $('worker').textContent=navigator.onLine===false?'Offline · reconnect to use AI':'Internet connection available'; }
 updateConnectionStatus();window.addEventListener('online',updateConnectionStatus);window.addEventListener('offline',updateConnectionStatus);
 if('serviceWorker'in navigator){let refreshing=false;const controlled=!!navigator.serviceWorker.controller;navigator.serviceWorker.addEventListener('controllerchange',()=>{if(controlled&&!refreshing){refreshing=true;if(!source.value&&!busy&&$('shortcutBanner').hidden&&!config.open&&!thinkingOpen&&!thinkTurns.length&&!$('thinkInput').value)location.reload();else say('Update ready. Save your discussion or finish your draft before reopening the app.');}});navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(r=>{r.update().catch(()=>{});return navigator.serviceWorker.ready;}).catch(()=>{});}
@@ -418,9 +418,17 @@ for(const b of document.querySelectorAll('[data-close]'))b.onclick=()=>$(b.datas
 function askText(title,value,max){const d=$('textDialog'),field=$('textDialogInput');$('textDialogTitle').textContent=title;$('textDialogLabel').textContent=title;field.maxLength=max;field.value=value;field.rows=max>150?6:3;return new Promise(resolve=>{let result=null;d.addEventListener('close',()=>resolve(result),{once:true});$('textDialogSave').onclick=()=>{result=field.value;d.close();};$('textDialogCancel').onclick=()=>d.close();d.showModal();field.focus();});}
 
 // Connected Workspace: URL carries only an action, never selected text.
-let shortcutMode = null, shortcutAttempt = 0, handoffId = null;
+let shortcutMode = null, shortcutAttempt = 0, handoffId = null, lastImportedText = null, handoffInFlight = false;
+function taskHasWork(){return !!(source.value.trim() || hasDraft || $('instructions').value.trim() || $('revision').value.trim() || thinkTurns.length || $('thinkInput').value.trim() || temporaryDocuments.length);}
+function importWouldDiscardWork(){return !!(hasDraft || $('instructions').value.trim() || $('revision').value.trim() || thinkTurns.length || $('thinkInput').value.trim() || temporaryDocuments.length || (source.value.trim() && source.value!==lastImportedText));}
+function freshTask(){
+ document.activeElement?.blur();
+ thinkTurns=[]; $('thinkInput').value=''; $('thinkRetry').hidden=true; $('thinkStop').hidden=true; retryDraft=false; $('thinkStatus').textContent=''; drawThink(); showThink(false);
+ temporaryDocuments=[]; tempStatus(); lastImportedText=null; reset(); window.scrollTo(0,0);
+}
+$('newTask').onclick=()=>{if(shortcutBlocked()||handoffInFlight)return;if(taskHasWork()&&!confirm('Start a new task? Copy your draft or save your discussion first if needed. Temporary attachments will be cleared.'))return;dismissShortcut();freshTask();};
 function shortcutBlocked() {
-  return busy || thinkingOpen || !!document.querySelector('dialog[open]');
+  return busy || !!document.querySelector('dialog[open]');
 }
 function shortcutFallback(message) {
   $('shortcutLabel').textContent = message;
@@ -447,37 +455,38 @@ async function importShortcutClipboard(automatic = false) {
   if (attempt !== shortcutAttempt || mode !== shortcutMode) return;
   if (shortcutBlocked()) { shortcutFallback('Finish or save your current work before importing.'); return; }
   if (!text.trim() || text.length > 20000) { shortcutFallback('Clipboard must contain between 1 and 20,000 characters.'); return; }
-  if (source.value && !confirm('Replace the current text? Copy or save it first if needed.')) { shortcutFallback('Current text preserved. Import when ready.'); return; }
-  reset(); source.value = text;
+  if (importWouldDiscardWork() && !confirm('Start a new task with the imported text? Copy your draft or save your discussion first if needed.')) { shortcutFallback('Current text preserved. Import when ready.'); return; }
+  freshTask(); source.value = text; lastImportedText=text;
   dismissShortcut();
   if (mode === 'answer') $('answer').click();
   else if (mode === 'think') { $('thinkOpen').click(); $('thinkInput').value = text; source.value = ''; }
   else say(mode === 'open' ? 'Text imported. Choose an action.' : 'Text imported. Select ' + mode + ' when ready.');
 }
 async function importHandoff() {
-  if(!handoffId || shortcutBlocked()) return;
+  if(!handoffId || handoffInFlight) return;
+  if(shortcutBlocked()){shortcutFallback('Finish or save your current work, then tap Retry transfer.');return;}
   if(!token){openSettings(()=>void importHandoff());return;}
-  if(source.value && !confirm('Replace the current text? Copy or save it first if needed.'))return;
+  if(importWouldDiscardWork() && !confirm('Start a new task with the imported text? Copy your draft or save your discussion first if needed.')){shortcutFallback('Current work preserved. Tap Retry transfer when ready.');return;}
   const id=handoffId; const attempt=++shortcutAttempt;
-  $('shortcutImport').disabled=true;
+  handoffInFlight=true; lock(true);
   try {
     const r=await fetch(endpoint,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({action:'handoff_take',id}),cache:'no-store'});
     const d=await readAPIResponse(r);
-    if(attempt!==shortcutAttempt)return;
+    if(attempt!==shortcutAttempt || id!==handoffId)return;
     if(typeof d.text!=='string'||!d.text.trim()||d.text.length>20000)throw Error('Invalid transferred text.');
-    reset();source.value=d.text;dismissShortcut();
+    freshTask();source.value=d.text;lastImportedText=d.text;dismissShortcut();
+    lock(false);
     if(d.mode==='answer')$('answer').click();
     else if(d.mode==='think'){$('thinkOpen').click();$('thinkInput').value=d.text;source.value='';}
-    else if(d.mode==='import'||d.mode==='open') say('Text imported. Choose an action.');
-    else say('Text imported. Choose '+d.mode+' when ready.');
-  } catch(e){shortcutFallback(readableException(e));}
-  finally{$('shortcutImport').disabled=false;}
+    else say('Text imported. Choose an action.');
+  } catch(e){if(id===handoffId)shortcutFallback(readableException(e));}
+  finally{handoffInFlight=false;lock(false);if(handoffId&&handoffId!==id)void importHandoff();}
 }
 function receiveShortcut() {
   const transfer=location.hash.match(/^#handoff=([a-f0-9-]{36})$/);
   if(transfer){
     history.replaceState(history.state,'',location.pathname+location.search);
-    handoffId=transfer[1];$('shortcutBanner').hidden=false;
+    ++shortcutAttempt;shortcutMode=null;handoffId=transfer[1];$('shortcutBanner').hidden=false;
     $('shortcutLabel').textContent='Receiving selected text…';$('shortcutImport').textContent='Retry transfer';
     if(!$('welcomeScreen').hidden)$('welcomeEnter').click();
     void importHandoff();return;
@@ -485,7 +494,7 @@ function receiveShortcut() {
   const match = location.hash.match(/^#adaptiva=(open|answer|rewrite|compose|think)$/);
   if (!match) return;
   history.replaceState(history.state, '', location.pathname + location.search);
-  shortcutMode = match[1];
+  ++shortcutAttempt;handoffId=null;shortcutMode = match[1];$('shortcutImport').textContent='Import copied text';
   $('shortcutBanner').hidden = false;
   $('shortcutLabel').textContent = 'Importing text from another app…';
   if (!$('welcomeScreen').hidden) $('welcomeEnter').click();
@@ -494,6 +503,8 @@ function receiveShortcut() {
 $('shortcutDismiss').onclick = dismissShortcut;
 $('shortcutImport').onclick = () => { if(handoffId)void importHandoff();else void importShortcutClipboard(false); };
 window.addEventListener('hashchange', receiveShortcut);
+window.addEventListener('pageshow', receiveShortcut);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)receiveShortcut();});
 receiveShortcut();
 
 // Keep the active writing controls above the mobile software keyboard.
