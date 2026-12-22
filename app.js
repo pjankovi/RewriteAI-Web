@@ -61,6 +61,9 @@ function clipboardHTML(text) {
     .split('\n').map(line => '<p style="margin:0;">' +
       (line ? escape(line) : '<br>') + '</p>').join('') + '</body></html>';
 }
+const isIPhone = /iPhone|iPod/i.test(navigator.userAgent);
+const swipeHint = 'Copied. Swipe right along the bottom edge to return to your previous app.';
+if (isIPhone) $('copy').textContent = 'Copy & Swipe';
 $('copy').onclick = async () => {
   const text = source.value;
   if (!text) { say('Nothing to copy.'); return; }
@@ -70,13 +73,13 @@ $('copy').onclick = async () => {
         'text/plain': new Blob([text], {type:'text/plain'}),
         'text/html': new Blob([clipboardHTML(text)], {type:'text/html'})
       })]);
-      say('Copied with formatting.');
+      say(isIPhone ? swipeHint : 'Copied with formatting.');
       return;
     }
   } catch {}
   try {
     await navigator.clipboard.writeText(text);
-    say('Copied as plain text.');
+    say(isIPhone ? swipeHint : 'Copied as plain text.');
   } catch {
     source.focus(); source.select();
     say('Text selected. Use Copy from the selection menu.');
@@ -312,7 +315,7 @@ function renderMd(root,content){
 }
 // Evidence is associated with its own response in the current session, not persisted.
 const turnEvidence=new WeakMap();
-function drawThink(){const root=$('thinkThread');root.replaceChildren();for(const t of thinkTurns){const box=document.createElement('article');box.className='thinkTurn';const title=document.createElement('strong');title.textContent=t.role==='user'?'You':'Advisor';const text=document.createElement('div');if(t.role==='assistant')renderMd(text,t.content);else text.textContent=t.content;box.append(title,text);if(t.role==='assistant'){const copy=document.createElement('button');copy.className='secondary';copy.textContent='Copy response';copy.onclick=async()=>{try{await navigator.clipboard.writeText(t.content);copy.textContent='Copied';}catch{copy.textContent='Copy unavailable';}};box.append(copy);const evidence=turnEvidence.get(t);if(evidence){const refs=document.createElement('div');renderReferences(refs,evidence);if(refs.childElementCount)box.append(refs);}}root.append(box);}}
+function drawThink(){const root=$('thinkThread');root.replaceChildren();for(const t of thinkTurns){const box=document.createElement('article');box.className='thinkTurn';const title=document.createElement('strong');title.textContent=t.role==='user'?'You':'Advisor';const text=document.createElement('div');if(t.role==='assistant')renderMd(text,t.content);else text.textContent=t.content;box.append(title,text);if(t.role==='assistant'){const copy=document.createElement('button');copy.className='secondary';copy.textContent=isIPhone?'Copy & Swipe':'Copy response';copy.onclick=async()=>{try{await navigator.clipboard.writeText(t.content);copy.textContent='Copied';if(isIPhone)$('thinkStatus').textContent=swipeHint;}catch{copy.textContent='Copy unavailable';}};box.append(copy);const evidence=turnEvidence.get(t);if(evidence){const refs=document.createElement('div');renderReferences(refs,evidence);if(refs.childElementCount)box.append(refs);}}root.append(box);}}
 $('thinkOpen').onclick=()=>{showThink(true);drawThink();$('thinkInput').focus();queueKeyboardAlignment();};
 $('thinkClose').onclick=()=>{if(busy)return;if((thinkTurns.length||$('thinkInput').value.trim())&&!confirm('Close and discard this discussion and any unsent message? Save or export first if needed.'))return;thinkTurns=[];$('thinkInput').value='';$('thinkRetry').hidden=true;showThink(false);};
 $('thinkNew').onclick=()=>{if(busy)return;if((thinkTurns.length||$('thinkInput').value.trim())&&!confirm('Discard this discussion and any unsent message? Save or export first if needed.'))return;thinkTurns=[];$('thinkInput').value='';$('thinkRetry').hidden=true;drawThink();};
