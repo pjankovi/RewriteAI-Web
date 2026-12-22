@@ -53,7 +53,7 @@ async function readOnlyRetry(payload, send) {
 function lock(value){busy=value;for(const el of document.querySelectorAll('main button, main textarea, main select, main input')){if(el.closest('dialog'))continue;if(el.tagName==='TEXTAREA')el.readOnly=value;else el.disabled=value;}}
 source.addEventListener('input',()=>{if(hasDraft)currentDraft=source.value;});
 async function run(action){if(busy)return;const text=source.value;if(!text.trim()){say('Enter or paste text first.');source.focus();return;}if(text.length>20000){say('Text is too long.');return;}let instructions=action==='answer'?$('instructions').value.trim():action==='revise'?$('revision').value.trim():'';if(action==='answer'&&!instructions)instructions='Answer this.';if(action==='revise'&&!instructions){say('Enter your instructions first.');return;}if(!token){openSettings(()=>run(action));return;}if(action==='revise')currentDraft=text;lock(true);const research=await researchPayload({request:instructions||text,context:instructions?text.slice(0,8000):''});if(!research){lock(false);return;}const payload={...research,...lengthPayload(),action,model:writingModel,text:action==='revise'?currentDraft:text};if(action==='answer'||action==='revise'){payload.instructions=instructions;if(signature){if(action==='revise')payload.signature_override=signature;payload.instructions+='\nExplicit signature for this message: sign as '+signature;}}lock(true);say(action==='compose'?'Composing...':action==='rewrite'?'Rewriting...':action==='answer'?'Generating reply...':'Revising current draft...');const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),(research.research_mode==='off'?210000:450000));try{const r=await fetch(endpoint,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({...payload,temporary_documents:temporaryDocuments}),cache:'no-store',signal:controller.signal});if(r.status===401){token='';remembered=false;try{localStorage.removeItem(key);}catch{}throw Error('Access token rejected. Try again.');}const d=await readAPIResponse(r);if(typeof d.text!=='string'||!d.text.trim()||/[\u2013\u2014]/u.test(d.text))throw Error('Result failed validation.');showReferences(d);revisionPair=action==='revise'?{before:text,after:d.text,instruction:instructions}:null;lastGenerated=d.text;currentDraft=d.text;source.value=currentDraft;hasDraft=true;if(action==='revise')count++;else count=0;$('instructionPanel').hidden=true;$('instructions').value='';$('revision').value='';render();say(action==='revise'?`Revision ${count} complete.`:action==='answer'?'Answer complete.':action==='compose'?'Composition complete.':'Rewrite complete.');if(typeof d.model==='string'&&d.model)say(status.textContent+' Model: '+(modelLabels[d.model]||d.model)+' | '+(d.word_count??d.text.trim().split(/\s+/).length)+' words'+(d.length_warning?' | '+d.length_warning:''));}catch(e){say(e.name==='AbortError'?'Request timed out. Try again.':readableException(e));}finally{clearTimeout(timer);lock(false);}}
-$('compose').onclick=()=>run('compose');$('rewrite').onclick=()=>run('rewrite');$('answer').onclick=()=>{$('instructionPanel').hidden=false;$('instructions').focus();};$('generate').onclick=()=>run('answer');$('cancel').onclick=()=>{$('instructionPanel').hidden=true;};$('revise').onclick=()=>run('revise');
+$('compose').onclick=()=>run('compose');$('rewrite').onclick=()=>run('rewrite');$('answer').onclick=()=>{$('instructionPanel').hidden=false;$('instructions').focus();queueKeyboardAlignment();};$('generate').onclick=()=>run('answer');$('cancel').onclick=()=>{$('instructionPanel').hidden=true;};$('revise').onclick=()=>run('revise');
 function clipboardHTML(text) {
   const escape = value => value.replace(/&/g, '&amp;')
     .replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -313,7 +313,7 @@ function renderMd(root,content){
 // Evidence is associated with its own response in the current session, not persisted.
 const turnEvidence=new WeakMap();
 function drawThink(){const root=$('thinkThread');root.replaceChildren();for(const t of thinkTurns){const box=document.createElement('article');box.className='thinkTurn';const title=document.createElement('strong');title.textContent=t.role==='user'?'You':'Advisor';const text=document.createElement('div');if(t.role==='assistant')renderMd(text,t.content);else text.textContent=t.content;box.append(title,text);if(t.role==='assistant'){const copy=document.createElement('button');copy.className='secondary';copy.textContent='Copy response';copy.onclick=async()=>{try{await navigator.clipboard.writeText(t.content);copy.textContent='Copied';}catch{copy.textContent='Copy unavailable';}};box.append(copy);const evidence=turnEvidence.get(t);if(evidence){const refs=document.createElement('div');renderReferences(refs,evidence);if(refs.childElementCount)box.append(refs);}}root.append(box);}}
-$('thinkOpen').onclick=()=>{showThink(true);drawThink();$('thinkInput').focus();};
+$('thinkOpen').onclick=()=>{showThink(true);drawThink();$('thinkInput').focus();queueKeyboardAlignment();};
 $('thinkClose').onclick=()=>{if(busy)return;if((thinkTurns.length||$('thinkInput').value.trim())&&!confirm('Close and discard this discussion and any unsent message? Save or export first if needed.'))return;thinkTurns=[];$('thinkInput').value='';$('thinkRetry').hidden=true;showThink(false);};
 $('thinkNew').onclick=()=>{if(busy)return;if((thinkTurns.length||$('thinkInput').value.trim())&&!confirm('Discard this discussion and any unsent message? Save or export first if needed.'))return;thinkTurns=[];$('thinkInput').value='';$('thinkRetry').hidden=true;drawThink();};
 let thinkController=null, retryDraft=false;
@@ -495,3 +495,26 @@ $('shortcutDismiss').onclick = dismissShortcut;
 $('shortcutImport').onclick = () => { if(handoffId)void importHandoff();else void importShortcutClipboard(false); };
 window.addEventListener('hashchange', receiveShortcut);
 receiveShortcut();
+
+// Keep the active writing controls above the mobile software keyboard.
+let keyboardAlignTimers=[];
+function alignWritingControls(){
+ const field=document.activeElement, vv=window.visualViewport;
+ if(!vv || !window.matchMedia('(max-width: 900px) and (pointer: coarse)').matches || !field) return;
+ const targets={instructions:['instructionPanel','instructionPanel'],revision:['revision','revise'],thinkInput:['thinkInput','thinkDraft']};
+ const ids=targets[field.id]; if(!ids) return;
+ document.documentElement.style.setProperty('--keyboard-scroll-space', Math.max(0,window.innerHeight-vv.height)+ 'px');
+ const first=$(ids[0]),last=$(ids[1]); if(!first||!last||!first.getClientRects().length) return;
+ const a=first.getBoundingClientRect(),b=last.getBoundingClientRect();
+ const top=vv.offsetTop+12,bottom=vv.offsetTop+vv.height-16;
+ const start=a.top,end=b.bottom;
+ if(start>=top && end<=bottom) return;
+ const delta=(end-start<=bottom-top)?start-top:(field.getBoundingClientRect().top-top);
+ if(Math.abs(delta)>3) window.scrollBy({top:delta,behavior:'instant'});
+}
+function queueKeyboardAlignment(){
+ keyboardAlignTimers.forEach(clearTimeout);
+ keyboardAlignTimers=[80,300,650].map(ms=>setTimeout(alignWritingControls,ms));
+}
+document.addEventListener('focusin',e=>{if(['instructions','revision','thinkInput'].includes(e.target.id))queueKeyboardAlignment();});
+window.visualViewport?.addEventListener('resize',queueKeyboardAlignment);
